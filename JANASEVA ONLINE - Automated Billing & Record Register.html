@@ -1,0 +1,2266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JANASEVA ONLINE — Automated Customer Billing & Record Register</title>
+
+  <!-- Google Fonts: Inter & Noto Sans (for crisp ₹ Rupee rendering) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- SheetJS (xlsx) CDN for real .xlsx Excel export -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <!-- html2canvas & jsPDF CDNs for direct mobile-friendly PDF & PNG bill downloads -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <!-- Tesseract.js v5 CDN for 100% Free Client-Side OCR (Works on Vercel/GitHub Pages without API key) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              navy: '#0B1F3A',
+              navyLight: '#16325B',
+              gold: '#F59E0B',
+              saffron: '#EA580C',
+              cream: '#FFFBEB',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans', sans-serif;
+      background-color: #F1F5F9;
+      color: #0F172A;
+    }
+
+    /* Print Styles: Only print the Customer Bill cleanly */
+    @media print {
+      body {
+        background: #FFFFFF !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      #printable-bill-wrapper {
+        position: static !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+        border: none !important;
+      }
+      #customer-bill-sheet {
+        border: 2px solid #0B1F3A !important;
+        box-shadow: none !important;
+        border-radius: 8px !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        page-break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[92%] max-w-md pointer-events-none no-print"></div>
+
+  <!-- Custom Confirm Modal (Replaces window.confirm) -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-sm w-full p-6">
+      <div class="flex items-center gap-3 mb-3">
+        <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </div>
+        <h3 id="confirm-modal-title" class="text-base font-bold text-slate-900">Confirm Action</h3>
+      </div>
+      <p id="confirm-modal-msg" class="text-sm text-slate-600 leading-relaxed mb-5">Are you sure you want to continue?</p>
+      <div class="flex items-center justify-end gap-2.5">
+        <button id="confirm-cancel-btn" type="button" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition">
+          Cancel
+        </button>
+        <button id="confirm-ok-btn" type="button" class="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 transition">
+          Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI / OCR Settings Modal -->
+  <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+            <i data-lucide="sparkles" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900">OCR &amp; Gemini AI Settings</h3>
+            <p class="text-xs text-slate-500">Works offline out-of-the-box; optional Gemini AI boost</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeSettingsModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-4 mt-4">
+        <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1">
+          <div class="font-bold flex items-center gap-1.5">
+            <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600"></i>
+            Built-in Smart OCR v3.1 Active (Zero API Key Needed)
+          </div>
+          <p class="text-emerald-800 leading-relaxed">
+            Automatically inverts dark-mode PhonePe/GPay/Paytm screenshots, handles misread ₹ symbols, prioritizes Banking Name &amp; +91 mobile digits, and fills bill totals automatically.
+          </p>
+        </div>
+
+        <div>
+          <label for="gemini-api-key-input" class="block text-xs font-bold text-slate-700 mb-1.5">
+            Optional: Gemini API Key (<code class="text-amber-700">gemini-2.5-flash</code>)
+          </label>
+          <input
+            id="gemini-api-key-input"
+            type="password"
+            placeholder="AIzaSy... (Leave empty to use Built-in Smart OCR)"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+          />
+          <p class="text-[11px] text-slate-500 mt-1.5">
+            Stored only in your browser's <code class="bg-slate-100 px-1 rounded">localStorage</code>.
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-2 mt-6 pt-3 border-t border-slate-100">
+        <button type="button" onclick="clearGeminiApiKey()" class="px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition">
+          Clear Key
+        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeSettingsModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 transition">
+            Cancel
+          </button>
+          <button type="button" onclick="saveGeminiApiKey()" class="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-brand-navy hover:bg-brand-navyLight transition">
+            Save Settings
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- TOP NAVIGATION HEADER                                                 -->
+  <!-- ===================================================================== -->
+  <header class="bg-brand-navy text-white shadow-lg sticky top-0 z-30 no-print">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <!-- Brand Identity + Devotional Lotus/Diya Emblem -->
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-amber-600 p-0.5 shadow-md shrink-0">
+              <div class="w-full h-full bg-brand-navy rounded-[10px] flex items-center justify-center">
+                <svg class="w-7 h-7" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                  <path d="M32 8C32 8 26 16 26 21C26 24.3137 28.6863 27 32 27C35.3137 27 38 24.3137 38 21C38 16 32 8 32 8Z" fill="#FBBF24"/>
+                  <path d="M32 13C32 13 29 17.5 29 20.5C29 22.1569 30.3431 23.5 32 23.5C33.6569 23.5 35 22.1569 35 20.5C35 17.5 32 13 32 13Z" fill="#FFFBEB"/>
+                  <path d="M32 29C25 29 19 34 18 41C23 41 28 39 32 35C36 39 41 41 46 41C45 34 39 29 32 29Z" fill="#F97316"/>
+                  <path d="M16 35C11 36 8 40 8 45C13 45 17 43 20 40C18 38 17 36.5 16 35Z" fill="#FBBF24"/>
+                  <path d="M48 35C53 36 56 40 56 45C51 45 47 43 44 40C46 38 47 36.5 48 35Z" fill="#FBBF24"/>
+                  <path d="M14 48H50L46 54H18L14 48Z" fill="#F59E0B"/>
+                </svg>
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white leading-none">
+                  JANASEVA ONLINE
+                </h1>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                  v3.1 Mobile &amp; PDF Ready
+                </span>
+              </div>
+              <p class="text-[11px] font-bold tracking-[0.2em] text-amber-400 uppercase mt-1">
+                SERVE • SUPPORT • EMPOWER
+              </p>
+            </div>
+          </div>
+
+          <button type="button" onclick="openSettingsModal()" title="OCR & AI Settings" class="md:hidden p-2 rounded-xl bg-brand-navyLight text-amber-300 hover:bg-slate-800 border border-white/10">
+            <i data-lucide="settings" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <!-- Navigation Tabs + Desktop Settings -->
+        <div class="flex items-center gap-2">
+          <nav class="grid grid-cols-2 bg-brand-navyLight/90 p-1 rounded-xl border border-white/10 w-full md:w-auto">
+            <button
+              id="tab-btn-billing"
+              type="button"
+              onclick="switchTab('billing')"
+              class="flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition bg-amber-500 text-slate-950 shadow-xs"
+            >
+              <i data-lucide="file-text" class="w-4 h-4 shrink-0"></i>
+              <span>1. Upload &amp; Generate Bill</span>
+            </button>
+
+            <button
+              id="tab-btn-register"
+              type="button"
+              onclick="switchTab('register')"
+              class="flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition text-slate-200 hover:text-white"
+            >
+              <i data-lucide="table" class="w-4 h-4 shrink-0"></i>
+              <span>2. Record Register &amp; Excel</span>
+              <span id="register-count-badge" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[11px] font-extrabold bg-slate-900/60 text-amber-300">
+                0
+              </span>
+            </button>
+          </nav>
+
+          <button type="button" onclick="openSettingsModal()" title="OCR & Gemini AI Settings" class="hidden md:inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-brand-navyLight hover:bg-slate-800 text-xs font-semibold text-amber-300 border border-white/10 transition shrink-0">
+            <i data-lucide="settings" class="w-4 h-4"></i>
+            <span id="engine-badge-text">Built-in OCR</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN CONTENT WORKSPACE                                                -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5">
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: UPLOAD SCREENSHOT & GENERATE BILL                            -->
+    <!-- =================================================================== -->
+    <section id="tab-billing" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- LEFT COLUMN: Screenshot Uploader + Verification Form (5 cols on lg) -->
+      <div class="lg:col-span-5 space-y-5 no-print">
+
+        <!-- CARD 1: Screenshot Upload & Smart Extraction -->
+        <div class="bg-white rounded-2xl shadow-xs border border-slate-200/90 p-4 sm:p-5">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-amber-500 text-slate-950 font-extrabold text-xs flex items-center justify-center">1</span>
+              <h2 class="text-base font-bold text-slate-900">Upload Customer Screenshot</h2>
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="loadSampleReceipt()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition">
+                <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+                <span>Load Sample</span>
+              </button>
+              <button type="button" onclick="openSettingsModal()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+                <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                <span>API</span>
+              </button>
+            </div>
+          </div>
+
+          <p class="text-xs text-slate-500 mb-3">
+            Upload a PhonePe, GPay, Paytm, or WhatsApp screenshot. Dark-mode receipts are automatically inverted &amp; parsed into itemized totals.
+          </p>
+
+          <!-- Drag & Drop / File Upload Zone -->
+          <div
+            id="upload-dropzone"
+            class="relative border-2 border-dashed border-slate-300 hover:border-amber-500 rounded-2xl p-5 text-center transition bg-slate-50/70 cursor-pointer"
+            onclick="document.getElementById('screenshot-file-input').click()"
+          >
+            <input
+              id="screenshot-file-input"
+              type="file"
+              accept="image/*"
+              class="hidden"
+              onchange="handleFileSelect(event)"
+            />
+
+            <!-- Empty Upload State -->
+            <div id="upload-empty-state" class="py-3 space-y-2">
+              <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 mx-auto flex items-center justify-center">
+                <i data-lucide="image-plus" class="w-6 h-6"></i>
+              </div>
+              <p class="text-sm font-bold text-slate-800">Tap to Upload or Drag Screenshot</p>
+              <p class="text-xs text-slate-500">Supports PNG, JPG, WEBP (PhonePe, GPay, Paytm, WhatsApp)</p>
+            </div>
+
+            <!-- Uploaded Image Preview State -->
+            <div id="upload-preview-state" class="hidden space-y-3" onclick="event.stopPropagation()">
+              <div class="relative rounded-xl overflow-hidden bg-slate-900 border border-slate-200 max-h-64 flex items-center justify-center">
+                <img id="uploaded-preview-img" src="" alt="Uploaded customer screenshot" class="max-h-64 w-auto object-contain" />
+              </div>
+
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span id="uploaded-file-name" class="font-medium text-slate-600 truncate max-w-[140px]">screenshot.jpg</span>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" onclick="reScanCurrentImage()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold bg-brand-navy text-white hover:bg-brand-navyLight transition">
+                    <i data-lucide="scan-text" class="w-3.5 h-3.5"></i>
+                    <span>Re-scan</span>
+                  </button>
+                  <button type="button" onclick="clearUploadedImage()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold bg-slate-200 text-slate-700 hover:bg-slate-300 transition">
+                    <span>Remove</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Extraction Progress Bar & Status Pill -->
+          <div id="ocr-progress-box" class="hidden mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+            <div class="flex items-center justify-between text-xs font-semibold text-amber-900">
+              <span id="ocr-status-label" class="flex items-center gap-1.5">
+                <i data-lucide="loader-2" class="w-4 h-4 animate-spin text-amber-600"></i>
+                <span>Preprocessing &amp; scanning screenshot...</span>
+              </span>
+              <span id="ocr-progress-pct">0%</span>
+            </div>
+            <div class="w-full h-2 bg-amber-200/70 rounded-full overflow-hidden">
+              <div id="ocr-progress-bar" class="h-full bg-amber-500 transition-all duration-200" style="width: 10%"></div>
+            </div>
+          </div>
+
+          <!-- Extraction Result Summary Pill + Collapsible Raw OCR Text Drawer -->
+          <div id="ocr-result-box" class="hidden mt-3 space-y-2">
+            <div id="ocr-result-pill" class="px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span id="ocr-result-summary">Extracted details successfully!</span>
+              <button type="button" onclick="toggleRawOcrDrawer()" class="underline font-bold shrink-0 hover:text-emerald-950">
+                View Raw Text
+              </button>
+            </div>
+
+            <div id="raw-ocr-drawer" class="hidden p-3 rounded-xl bg-slate-900 text-slate-200 text-[11px] font-mono whitespace-pre-wrap max-h-40 overflow-y-auto border border-slate-700"></div>
+          </div>
+        </div>
+
+        <!-- CARD 2: Verify & Edit Bill Details Form -->
+        <div class="bg-white rounded-2xl shadow-xs border border-slate-200/90 p-4 sm:p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-amber-500 text-slate-950 font-extrabold text-xs flex items-center justify-center">2</span>
+              <h2 class="text-base font-bold text-slate-900">Verify &amp; Edit Bill Details</h2>
+            </div>
+            <button type="button" onclick="resetBillForm()" class="text-xs font-bold text-amber-700 hover:text-amber-800 flex items-center gap-1">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <span>New Blank Bill</span>
+            </button>
+          </div>
+
+          <!-- Bill No & Date -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="form-bill-no" class="block text-xs font-semibold text-slate-600 mb-1">Bill No.</label>
+              <input id="form-bill-no" type="text" value="JSO-2026-001" oninput="syncBillPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+            <div>
+              <label for="form-date" class="block text-xs font-semibold text-slate-600 mb-1">Date (DD/MM/YYYY)</label>
+              <input id="form-date" type="text" placeholder="DD/MM/YYYY" oninput="syncBillPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+          </div>
+
+          <!-- Customer Name & Mobile No -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="form-customer-name" class="block text-xs font-semibold text-slate-600 mb-1">Customer Name</label>
+              <input id="form-customer-name" type="text" placeholder="e.g., Ramapuram Veeranjaneyulu" oninput="syncBillPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+            <div>
+              <label for="form-mobile" class="block text-xs font-semibold text-slate-600 mb-1">Mobile No.</label>
+              <input id="form-mobile" type="text" placeholder="e.g., 9876543210 or XXXXX5298" oninput="syncBillPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+          </div>
+
+          <!-- Quick-Select Service Preset Chips -->
+          <div>
+            <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Quick Select / Add Service</label>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="applyServicePreset('Aadhaar Update', 100)" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-amber-100 hover:text-amber-900 text-slate-700 border border-slate-200 transition">+ Aadhaar Update</button>
+              <button type="button" onclick="applyServicePreset('PAN Card Service', 150)" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-amber-100 hover:text-amber-900 text-slate-700 border border-slate-200 transition">+ PAN Card Service</button>
+              <button type="button" onclick="applyServicePreset('Caste/Income Certificate', 100)" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-amber-100 hover:text-amber-900 text-slate-700 border border-slate-200 transition">+ Caste/Income Cert</button>
+              <button type="button" onclick="applyServicePreset('Online Application', 100)" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-amber-100 hover:text-amber-900 text-slate-700 border border-slate-200 transition">+ Online Application</button>
+              <button type="button" onclick="applyServicePreset('Print & Scan', 30)" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-amber-100 hover:text-amber-900 text-slate-700 border border-slate-200 transition">+ Print &amp; Scan</button>
+              <button type="button" onclick="applyServicePreset('Money Transfer', 50)" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-amber-100 hover:text-amber-900 text-slate-700 border border-slate-200 transition">+ Money Transfer</button>
+            </div>
+          </div>
+
+          <!-- Itemized Service Rows Editor -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-xs font-semibold text-slate-700">Service Details (Itemized)</label>
+              <button type="button" onclick="addServiceRow()" class="text-xs font-bold text-amber-700 hover:text-amber-800 flex items-center gap-0.5">
+                <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+                <span>Add Row</span>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-12 gap-1.5 px-2 pb-1 text-[10px] font-bold uppercase text-slate-400">
+              <div class="col-span-6">Service Name</div>
+              <div class="col-span-2 text-center">Qty</div>
+              <div class="col-span-3 text-right">Rate (₹)</div>
+              <div class="col-span-1"></div>
+            </div>
+
+            <div id="service-items-editor" class="space-y-2">
+              <!-- Rendered dynamically by JS -->
+            </div>
+          </div>
+
+          <!-- Discount & Amount Paid -->
+          <div class="grid grid-cols-2 gap-3 pt-1">
+            <div>
+              <label for="form-discount" class="block text-xs font-semibold text-slate-600 mb-1">Discount (₹)</label>
+              <input id="form-discount" type="number" min="0" step="1" value="0" oninput="syncBillPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label for="form-amount-paid" class="text-xs font-semibold text-slate-600">Amount Paid (₹)</label>
+                <button type="button" onclick="fillFullPaidAmount()" class="text-[11px] font-bold text-emerald-700 hover:underline">Full Paid</button>
+              </div>
+              <input id="form-amount-paid" type="number" min="0" step="1" value="0" oninput="syncBillPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+          </div>
+
+          <!-- Payment Mode & UPI Transaction ID -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="form-payment-mode" class="block text-xs font-semibold text-slate-600 mb-1">Payment Mode</label>
+              <select id="form-payment-mode" onchange="syncBillPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <option value="UPI">UPI</option>
+                <option value="Cash">Cash</option>
+                <option value="Card">Card</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div>
+              <label for="form-upi-id" class="block text-xs font-semibold text-slate-600 mb-1">UPI Transaction ID / UTR</label>
+              <input id="form-upi-id" type="text" placeholder="e.g., 623816204671" oninput="syncBillPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+          </div>
+
+          <!-- Staff Initial -->
+          <div>
+            <label for="form-staff-initial" class="block text-xs font-semibold text-slate-600 mb-1">Staff Initial</label>
+            <input id="form-staff-initial" type="text" placeholder="e.g., RV / Admin" value="JSO" oninput="syncBillPreview()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+
+          <!-- Primary Action Buttons -->
+          <div class="pt-2 space-y-2.5">
+            <button type="button" onclick="confirmAndAddToRegister()" class="w-full inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-xl text-sm font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+              <span>Confirm &amp; Save to Register</span>
+            </button>
+
+            <div class="grid grid-cols-3 gap-2">
+              <button id="btn-download-pdf" type="button" onclick="downloadBillAsPDF()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-extrabold text-white bg-brand-navy hover:bg-brand-navyLight shadow-xs transition">
+                <i data-lucide="file-down" class="w-4 h-4 shrink-0"></i>
+                <span>Download PDF</span>
+              </button>
+
+              <button id="btn-download-png" type="button" onclick="downloadBillAsPNG()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-extrabold text-brand-navy bg-amber-400 hover:bg-amber-500 shadow-xs transition">
+                <i data-lucide="image-down" class="w-4 h-4 shrink-0"></i>
+                <span>Save Image</span>
+              </button>
+
+              <button type="button" onclick="triggerNativePrint()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 transition">
+                <i data-lucide="printer" class="w-4 h-4 shrink-0"></i>
+                <span>Print</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Post-Save Confirmation Banner with Direct "View in Register" Button -->
+          <div id="saved-confirmation-banner" class="hidden p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 flex items-center justify-between gap-3">
+            <div class="text-xs text-emerald-950">
+              <p id="saved-banner-title" class="font-extrabold">Bill Saved to Register!</p>
+              <p id="saved-banner-sub" class="text-emerald-800 mt-0.5">Ready for PDF/Image download or next customer.</p>
+            </div>
+            <button type="button" onclick="switchTab('register')" class="px-3 py-2 rounded-lg text-xs font-extrabold bg-emerald-700 text-white hover:bg-emerald-800 shrink-0 transition">
+              View in Register →
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT COLUMN: Live Print-Ready Customer Bill Preview (7 cols on lg) -->
+      <div id="printable-bill-wrapper" class="lg:col-span-7 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-1 no-print">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <i data-lucide="eye" class="w-4 h-4 text-amber-600"></i>
+            Live Customer Bill Preview
+          </span>
+
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="downloadBillAsPDF()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-brand-navy text-white hover:bg-brand-navyLight transition">
+              <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+              <span>PDF</span>
+            </button>
+            <button type="button" onclick="downloadBillAsPNG()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-400 text-brand-navy hover:bg-amber-500 transition">
+              <i data-lucide="image-down" class="w-3.5 h-3.5"></i>
+              <span>PNG</span>
+            </button>
+            <button type="button" onclick="triggerNativePrint()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 border border-slate-300 hover:bg-slate-100 transition">
+              <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+              <span>Print</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- CUSTOMER BILL SHEET (Matches JANASEVA_ONLINE_Customer_Bill_Devotional_Logo.pdf) -->
+        <div id="customer-bill-sheet" class="bg-white rounded-2xl shadow-md border-2 border-brand-navy p-5 sm:p-8 text-slate-900">
+
+          <!-- Bill Header -->
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b-2 border-brand-navy">
+            <div class="flex items-center gap-3.5">
+              <!-- Devotional Emblem SVG -->
+              <div class="w-14 h-14 rounded-2xl bg-amber-50 border-2 border-amber-500 flex items-center justify-center shrink-0">
+                <svg class="w-9 h-9" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M32 8C32 8 26 16 26 21C26 24.3137 28.6863 27 32 27C35.3137 27 38 24.3137 38 21C38 16 32 8 32 8Z" fill="#EA580C"/>
+                  <path d="M32 13C32 13 29 17.5 29 20.5C29 22.1569 30.3431 23.5 32 23.5C33.6569 23.5 35 22.1569 35 20.5C35 17.5 32 13 32 13Z" fill="#FBBF24"/>
+                  <path d="M32 29C25 29 19 34 18 41C23 41 28 39 32 35C36 39 41 41 46 41C45 34 39 29 32 29Z" fill="#0B1F3A"/>
+                  <path d="M16 35C11 36 8 40 8 45C13 45 17 43 20 40C18 38 17 36.5 16 35Z" fill="#F59E0B"/>
+                  <path d="M48 35C53 36 56 40 56 45C51 45 47 43 44 40C46 38 47 36.5 48 35Z" fill="#F59E0B"/>
+                  <path d="M14 48H50L46 54H18L14 48Z" fill="#EA580C"/>
+                </svg>
+              </div>
+              <div>
+                <h2 class="text-2xl font-extrabold tracking-tight text-brand-navy leading-none">JANASEVA ONLINE</h2>
+                <p class="text-[11px] font-extrabold tracking-[0.22em] text-amber-600 uppercase mt-1">SERVE • SUPPORT • EMPOWER</p>
+                <p id="bill-branch-subtitle" class="text-xs text-slate-500 mt-0.5">Digital Citizen Service Center</p>
+              </div>
+            </div>
+
+            <div class="sm:text-right">
+              <span class="inline-block px-3.5 py-1 rounded-lg bg-brand-navy text-white text-xs font-extrabold tracking-widest uppercase">
+                CUSTOMER BILL
+              </span>
+              <p class="text-xs text-slate-500 mt-1.5 font-medium">Original Receipt</p>
+            </div>
+          </div>
+
+          <!-- Customer & Bill Metadata Row -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 py-3.5 border-b border-slate-300 text-sm">
+            <div class="space-y-1.5">
+              <div class="flex items-baseline gap-2">
+                <span class="font-bold text-slate-600 w-28 shrink-0">Customer Name:</span>
+                <span id="preview-customer-name" class="font-bold text-slate-950 border-b border-dotted border-slate-400 flex-1 pb-0.5">—</span>
+              </div>
+              <div class="flex items-baseline gap-2">
+                <span class="font-bold text-slate-600 w-28 shrink-0">Mobile No.:</span>
+                <span id="preview-mobile" class="font-semibold text-slate-900 border-b border-dotted border-slate-400 flex-1 pb-0.5">—</span>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-baseline gap-2">
+                <span class="font-bold text-slate-600 w-20 shrink-0">Bill No.:</span>
+                <span id="preview-bill-no" class="font-extrabold text-brand-navy border-b border-dotted border-slate-400 flex-1 pb-0.5">JSO-2026-001</span>
+              </div>
+              <div class="flex items-baseline gap-2">
+                <span class="font-bold text-slate-600 w-20 shrink-0">Date:</span>
+                <span id="preview-date" class="font-semibold text-slate-900 border-b border-dotted border-slate-400 flex-1 pb-0.5">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Itemized Services Table -->
+          <div class="mt-4 overflow-x-auto">
+            <table class="w-full border-collapse border border-slate-400 text-sm">
+              <thead>
+                <tr class="bg-brand-navy text-white text-xs uppercase">
+                  <th class="border border-slate-400 px-2.5 py-2 text-center w-12">S.No</th>
+                  <th class="border border-slate-400 px-3 py-2 text-left">SERVICE DETAILS</th>
+                  <th class="border border-slate-400 px-2.5 py-2 text-center w-16">Qty</th>
+                  <th class="border border-slate-400 px-2.5 py-2 text-right w-24">Rate (₹)</th>
+                  <th class="border border-slate-400 px-3 py-2 text-right w-28">Amount (₹)</th>
+                </tr>
+              </thead>
+              <tbody id="preview-services-tbody">
+                <!-- Populated dynamically with at least 5 rows -->
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Totals & Payment Mode Block -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 mt-4 pt-2">
+            <!-- Payment Mode Checkboxes & UPI Transaction ID -->
+            <div class="sm:col-span-7 flex flex-col justify-between bg-slate-50 rounded-xl p-3.5 border border-slate-200">
+              <div>
+                <p class="text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">Payment Mode:</p>
+                <div class="flex flex-wrap items-center gap-4 text-sm font-semibold text-slate-800">
+                  <span class="inline-flex items-center gap-1.5">
+                    <span id="chk-cash" class="w-4 h-4 rounded-xs border border-slate-500 inline-flex items-center justify-center text-xs font-bold bg-white"></span>
+                    Cash
+                  </span>
+                  <span class="inline-flex items-center gap-1.5">
+                    <span id="chk-upi" class="w-4 h-4 rounded-xs border border-slate-500 inline-flex items-center justify-center text-xs font-bold bg-white">✓</span>
+                    UPI
+                  </span>
+                  <span class="inline-flex items-center gap-1.5">
+                    <span id="chk-card" class="w-4 h-4 rounded-xs border border-slate-500 inline-flex items-center justify-center text-xs font-bold bg-white"></span>
+                    Card
+                  </span>
+                  <span class="inline-flex items-center gap-1.5">
+                    <span id="chk-other" class="w-4 h-4 rounded-xs border border-slate-500 inline-flex items-center justify-center text-xs font-bold bg-white"></span>
+                    Other
+                  </span>
+                </div>
+              </div>
+
+              <div class="mt-4 pt-2.5 border-t border-slate-200 text-xs">
+                <span class="font-bold text-slate-600">UPI Transaction ID: </span>
+                <span id="preview-upi-id" class="font-mono font-bold text-slate-900">—</span>
+              </div>
+            </div>
+
+            <!-- Financial Totals Box -->
+            <div class="sm:col-span-5 border border-slate-300 rounded-xl overflow-hidden text-sm">
+              <div class="flex justify-between px-3.5 py-1.5 border-b border-slate-200 bg-slate-50">
+                <span class="font-medium text-slate-600">Subtotal</span>
+                <span id="preview-subtotal" class="font-bold text-slate-900">₹ 0.00</span>
+              </div>
+              <div class="flex justify-between px-3.5 py-1.5 border-b border-slate-200">
+                <span class="font-medium text-slate-600">Discount</span>
+                <span id="preview-discount" class="font-semibold text-slate-700">₹ 0.00</span>
+              </div>
+              <div class="flex justify-between px-3.5 py-2 border-b border-slate-300 bg-amber-50">
+                <span class="font-extrabold text-brand-navy">Grand Total</span>
+                <span id="preview-grand-total" class="font-extrabold text-brand-navy text-base">₹ 0.00</span>
+              </div>
+              <div class="flex justify-between px-3.5 py-1.5 border-b border-slate-200 text-emerald-700">
+                <span class="font-bold">Amount Paid</span>
+                <span id="preview-amount-paid" class="font-extrabold">₹ 0.00</span>
+              </div>
+              <div class="flex justify-between px-3.5 py-1.5 bg-rose-50/60 text-rose-700">
+                <span class="font-bold">Balance Due</span>
+                <span id="preview-balance-due" class="font-extrabold">₹ 0.00</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Signatures Row -->
+          <div class="grid grid-cols-2 gap-6 mt-10 pt-4 text-xs font-bold text-slate-700">
+            <div>
+              <div class="border-t border-slate-400 pt-1.5 w-36 sm:w-40">Customer Signature</div>
+            </div>
+            <div class="text-right flex flex-col items-end">
+              <div class="border-t border-slate-400 pt-1.5 w-40 sm:w-44 text-center">Authorized Staff Signature</div>
+            </div>
+          </div>
+
+          <!-- Bill Footer -->
+          <div class="mt-6 pt-3 border-t-2 border-brand-navy text-center">
+            <p class="text-xs font-extrabold tracking-wide text-brand-navy">THANK YOU FOR CHOOSING JANASEVA ONLINE!</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">Your Digital Service Partner • Please retain this bill for reference.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: CUSTOMER RECORD REGISTER & EXCEL (.XLSX) EXPORT              -->
+    <!-- =================================================================== -->
+    <section id="tab-register" class="hidden space-y-5">
+
+      <!-- Register Top Controls & Metadata Card -->
+      <div class="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 sm:p-6 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-4 border-b border-slate-100">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="text-lg sm:text-xl font-extrabold text-brand-navy">CUSTOMER RECORD REGISTER</h2>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">JANASEVA ONLINE</span>
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5">Record one row for every customer bill. Verify cash and UPI collections against the bill total at closing time.</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="exportRegisterToExcel()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 shadow-xs transition">
+              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+              <span>Download Excel (.xlsx)</span>
+            </button>
+            <button type="button" onclick="confirmClearRegister()" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+              <span>Clear Register</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Register Header Metadata -->
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div>
+            <label for="reg-month" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Month</label>
+            <input id="reg-month" type="text" oninput="saveRegisterMeta()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900" />
+          </div>
+          <div>
+            <label for="reg-year" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Year</label>
+            <input id="reg-year" type="text" oninput="saveRegisterMeta()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900" />
+          </div>
+          <div class="col-span-2 sm:col-span-1">
+            <label for="reg-branch" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Branch / Location</label>
+            <input id="reg-branch" type="text" placeholder="Main Center" oninput="saveRegisterMeta()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900" />
+          </div>
+          <div>
+            <label for="reg-prepared-by" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Prepared By</label>
+            <input id="reg-prepared-by" type="text" placeholder="Staff Name" oninput="saveRegisterMeta()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-900" />
+          </div>
+          <div>
+            <label for="reg-checked-by" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Checked By</label>
+            <input id="reg-checked-by" type="text" placeholder="Supervisor" oninput="saveRegisterMeta()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium text-slate-900" />
+          </div>
+        </div>
+
+        <!-- Search & Filter Bar -->
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+          <div class="relative flex-1 max-w-md">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input
+              id="reg-search-input"
+              type="text"
+              placeholder="Search by Customer Name, Mobile, Bill No, or Service..."
+              oninput="renderRegisterTable()"
+              class="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+          </div>
+
+          <button type="button" onclick="switchTab('billing'); resetBillForm();" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-brand-navy bg-amber-100 hover:bg-amber-200 transition">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Add New Bill Entry</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Closing Reconciliation Summary Cards -->
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+          <p class="text-[11px] font-bold uppercase text-slate-500">Daily Total (Billed)</p>
+          <p id="stat-daily-total" class="text-lg sm:text-xl font-extrabold text-brand-navy mt-1">₹ 0.00</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-emerald-200 shadow-xs">
+          <p class="text-[11px] font-bold uppercase text-emerald-700">Cash Collection</p>
+          <p id="stat-cash-total" class="text-lg sm:text-xl font-extrabold text-emerald-700 mt-1">₹ 0.00</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-blue-200 shadow-xs">
+          <p class="text-[11px] font-bold uppercase text-blue-700">UPI Collection</p>
+          <p id="stat-upi-total" class="text-lg sm:text-xl font-extrabold text-blue-700 mt-1">₹ 0.00</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-purple-200 shadow-xs">
+          <p class="text-[11px] font-bold uppercase text-purple-700">Card / Other</p>
+          <p id="stat-other-total" class="text-lg sm:text-xl font-extrabold text-purple-700 mt-1">₹ 0.00</p>
+        </div>
+        <div class="bg-white rounded-2xl p-4 border border-rose-200 shadow-xs col-span-2 sm:col-span-1">
+          <p class="text-[11px] font-bold uppercase text-rose-700">Pending Balance</p>
+          <p id="stat-pending-total" class="text-lg sm:text-xl font-extrabold text-rose-600 mt-1">₹ 0.00</p>
+        </div>
+      </div>
+
+      <!-- Register Ledger Table -->
+      <div class="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left border-collapse">
+            <thead>
+              <tr class="bg-brand-navy text-white text-xs uppercase">
+                <th class="px-3 py-3 text-center w-12">S.No</th>
+                <th class="px-3 py-3 whitespace-nowrap">Date</th>
+                <th class="px-3 py-3 whitespace-nowrap">Bill No.</th>
+                <th class="px-3 py-3">Customer Name</th>
+                <th class="px-3 py-3 whitespace-nowrap">Mobile No.</th>
+                <th class="px-3 py-3">Service Details</th>
+                <th class="px-3 py-3 text-right whitespace-nowrap">Amount (₹)</th>
+                <th class="px-3 py-3 text-right whitespace-nowrap">Paid (₹)</th>
+                <th class="px-3 py-3 text-right whitespace-nowrap">Balance (₹)</th>
+                <th class="px-3 py-3 text-center">Mode</th>
+                <th class="px-3 py-3 text-center">Staff</th>
+                <th class="px-3 py-3 text-center">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="register-table-body" class="divide-y divide-slate-200">
+              <!-- Populated dynamically by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION JAVASCRIPT                                                -->
+  <!-- ===================================================================== -->
+  <script>
+    // =========================================================================
+    // 1. STATE & STORAGE CONSTANTS
+    // =========================================================================
+    const STORAGE_KEYS = {
+      RECORDS: 'janaseva_register_records_v3',
+      META: 'janaseva_register_meta_v3',
+      BILL_SEQ: 'janaseva_bill_sequence_v3',
+      API_KEY: 'janaseva_gemini_api_key_v3'
+    };
+
+    let serviceRows = [
+      { description: '', qty: 1, rate: 0 }
+    ];
+
+    let registerRecords = [];
+    let currentImageDataUrl = null;
+    let currentImageBase64 = null;
+    let currentImageMimeType = 'image/jpeg';
+
+    // =========================================================================
+    // 2. INITIALIZATION
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+      loadPersistedState();
+      setupDragAndDrop();
+      renderServiceRowsEditor();
+      syncBillPreview();
+      renderRegisterTable();
+    });
+
+    function loadPersistedState() {
+      try {
+        const rawRecords = localStorage.getItem(STORAGE_KEYS.RECORDS);
+        registerRecords = rawRecords ? JSON.parse(rawRecords) : [];
+      } catch (e) {
+        registerRecords = [];
+      }
+
+      const now = new Date();
+      const defaultMonth = now.toLocaleString('en-US', { month: 'long' });
+      const defaultYear = String(now.getFullYear());
+
+      let meta = {
+        month: defaultMonth,
+        year: defaultYear,
+        branch: 'Main Service Center',
+        preparedBy: '',
+        checkedBy: ''
+      };
+
+      try {
+        const savedMeta = localStorage.getItem(STORAGE_KEYS.META);
+        if (savedMeta) {
+          meta = { ...meta, ...JSON.parse(savedMeta) };
+        }
+      } catch (e) {
+        // Use defaults
+      }
+
+      document.getElementById('reg-month').value = meta.month;
+      document.getElementById('reg-year').value = meta.year;
+      document.getElementById('reg-branch').value = meta.branch;
+      document.getElementById('reg-prepared-by').value = meta.preparedBy;
+      document.getElementById('reg-checked-by').value = meta.checkedBy;
+      document.getElementById('bill-branch-subtitle').textContent = meta.branch || 'Digital Citizen Service Center';
+
+      document.getElementById('form-date').value = getTodayDDMMYYYY();
+      document.getElementById('form-bill-no').value = getNextBillNo();
+
+      updateEngineBadge();
+      updateRegisterCountBadge();
+    }
+
+    // =========================================================================
+    // 3. TAB NAVIGATION & MODALS
+    // =========================================================================
+    function switchTab(tabName) {
+      const billingSection = document.getElementById('tab-billing');
+      const registerSection = document.getElementById('tab-register');
+      const btnBilling = document.getElementById('tab-btn-billing');
+      const btnRegister = document.getElementById('tab-btn-register');
+
+      if (tabName === 'billing') {
+        billingSection.classList.remove('hidden');
+        registerSection.classList.add('hidden');
+        btnBilling.className = 'flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition bg-amber-500 text-slate-950 shadow-xs';
+        btnRegister.className = 'flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition text-slate-200 hover:text-white';
+      } else {
+        billingSection.classList.add('hidden');
+        registerSection.classList.remove('hidden');
+        btnRegister.className = 'flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition bg-amber-500 text-slate-950 shadow-xs';
+        btnBilling.className = 'flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition text-slate-200 hover:text-white';
+        renderRegisterTable();
+      }
+    }
+
+    function openSettingsModal() {
+      const savedKey = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
+      document.getElementById('gemini-api-key-input').value = savedKey;
+      const modal = document.getElementById('settings-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeSettingsModal() {
+      const modal = document.getElementById('settings-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function saveGeminiApiKey() {
+      const val = document.getElementById('gemini-api-key-input').value.trim();
+      if (val) {
+        localStorage.setItem(STORAGE_KEYS.API_KEY, val);
+        showToast('Gemini API key saved! Vision AI + Smart OCR active.', 'success');
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.API_KEY);
+        showToast('Using Built-in Smart OCR (no API key required).', 'info');
+      }
+      updateEngineBadge();
+      closeSettingsModal();
+    }
+
+    function clearGeminiApiKey() {
+      localStorage.removeItem(STORAGE_KEYS.API_KEY);
+      document.getElementById('gemini-api-key-input').value = '';
+      updateEngineBadge();
+      showToast('API key cleared. Switched to Built-in Smart OCR.', 'info');
+    }
+
+    function updateEngineBadge() {
+      const hasKey = Boolean(localStorage.getItem(STORAGE_KEYS.API_KEY));
+      const badgeEl = document.getElementById('engine-badge-text');
+      if (badgeEl) {
+        badgeEl.textContent = hasKey ? 'Gemini AI + OCR' : 'Built-in OCR';
+      }
+    }
+
+    // =========================================================================
+    // 4. SCREENSHOT UPLOAD, DARK-MODE IMAGE PREPROCESSING & OCR/AI EXTRACTION
+    // =========================================================================
+    function setupDragAndDrop() {
+      const dropzone = document.getElementById('upload-dropzone');
+      ['dragenter', 'dragover'].forEach(evt => {
+        dropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropzone.classList.add('border-amber-500', 'bg-amber-50/50');
+        });
+      });
+      ['dragleave', 'drop'].forEach(evt => {
+        dropzone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          dropzone.classList.remove('border-amber-500', 'bg-amber-50/50');
+        });
+      });
+      dropzone.addEventListener('drop', (e) => {
+        const file = e.dataTransfer?.files?.[0];
+        if (file) {
+          processUploadedImageFile(file);
+        }
+      });
+    }
+
+    function handleFileSelect(event) {
+      const file = event.target.files?.[0];
+      if (file) {
+        processUploadedImageFile(file);
+      }
+    }
+
+    function processUploadedImageFile(file) {
+      if (!file.type.startsWith('image/')) {
+        showToast('Please select a valid image file (PNG, JPG, WEBP).', 'error');
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        currentImageDataUrl = e.target.result;
+        currentImageBase64 = currentImageDataUrl.split(',')[1];
+        currentImageMimeType = file.type;
+
+        showUploadedPreview(currentImageDataUrl, file.name);
+        await runExtractionPipeline();
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function showUploadedPreview(dataUrl, fileName) {
+      document.getElementById('upload-empty-state').classList.add('hidden');
+      document.getElementById('upload-preview-state').classList.remove('hidden');
+      document.getElementById('uploaded-preview-img').src = dataUrl;
+      document.getElementById('uploaded-file-name').textContent = fileName;
+    }
+
+    function clearUploadedImage() {
+      currentImageDataUrl = null;
+      currentImageBase64 = null;
+      document.getElementById('screenshot-file-input').value = '';
+      document.getElementById('upload-preview-state').classList.add('hidden');
+      document.getElementById('upload-empty-state').classList.remove('hidden');
+      document.getElementById('ocr-progress-box').classList.add('hidden');
+      document.getElementById('ocr-result-box').classList.add('hidden');
+    }
+
+    async function reScanCurrentImage() {
+      if (!currentImageDataUrl) {
+        showToast('Please upload a screenshot first.', 'error');
+        return;
+      }
+      await runExtractionPipeline();
+    }
+
+    function toggleRawOcrDrawer() {
+      const drawer = document.getElementById('raw-ocr-drawer');
+      drawer.classList.toggle('hidden');
+    }
+
+    // Generate a realistic PhonePe Dark-Mode Payment Receipt sample
+    async function loadSampleReceipt() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 720;
+      canvas.height = 960;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#121212';
+      ctx.fillRect(0, 0, 720, 960);
+
+      ctx.fillStyle = '#15803D';
+      ctx.fillRect(0, 0, 720, 150);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.fillText('Transaction Successful', 44, 72);
+      ctx.font = '22px Inter, sans-serif';
+      ctx.fillStyle = '#DCFCE7';
+      ctx.fillText('09:43 PM on 14 Dec 2026', 44, 114);
+
+      ctx.fillStyle = '#1E1E1E';
+      ctx.fillRect(32, 180, 656, 680);
+
+      ctx.fillStyle = '#A3A3A3';
+      ctx.font = '22px Inter, sans-serif';
+      ctx.fillText('Received from', 60, 235);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 30px Inter, sans-serif';
+      ctx.fillText('shanathakamurthy Gooty', 60, 282);
+      ctx.fillText('₹100', 575, 282);
+
+      ctx.fillStyle = '#D4D4D4';
+      ctx.font = '24px Inter, sans-serif';
+      ctx.fillText('+91 ••••• •5298', 60, 330);
+
+      ctx.fillStyle = '#A3A3A3';
+      ctx.font = '22px Inter, sans-serif';
+      ctx.fillText('Banking Name : Ramapuram Veeranjaneyulu', 60, 405);
+
+      ctx.strokeStyle = '#333333';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(60, 445);
+      ctx.lineTo(660, 445);
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 24px Inter, sans-serif';
+      ctx.fillText('Transfer Details', 60, 495);
+
+      ctx.fillStyle = '#A3A3A3';
+      ctx.font = '20px Inter, sans-serif';
+      ctx.fillText('PhonePe Transaction ID', 60, 550);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '22px monospace';
+      ctx.fillText('T2612142143364338171271', 60, 585);
+
+      ctx.fillStyle = '#A3A3A3';
+      ctx.font = '20px Inter, sans-serif';
+      ctx.fillText('Credited to', 60, 655);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 24px Inter, sans-serif';
+      ctx.fillText('XXXXXX8447', 60, 695);
+      ctx.fillText('₹100', 575, 695);
+
+      ctx.fillStyle = '#FBBF24';
+      ctx.font = 'bold 22px monospace';
+      ctx.fillText('UTR: 623816204671', 60, 745);
+
+      currentImageDataUrl = canvas.toDataURL('image/png');
+      currentImageBase64 = currentImageDataUrl.split(',')[1];
+      currentImageMimeType = 'image/png';
+
+      showUploadedPreview(currentImageDataUrl, 'Sample_PhonePe_Receipt.png');
+      await runExtractionPipeline();
+    }
+
+    // Master Extraction Orchestrator
+    async function runExtractionPipeline() {
+      const progressBox = document.getElementById('ocr-progress-box');
+      const progressBar = document.getElementById('ocr-progress-bar');
+      const progressPct = document.getElementById('ocr-progress-pct');
+      const statusLabel = document.getElementById('ocr-status-label');
+      const resultBox = document.getElementById('ocr-result-box');
+
+      progressBox.classList.remove('hidden');
+      resultBox.classList.add('hidden');
+      progressBar.style.width = '15%';
+      progressPct.textContent = '15%';
+
+      const geminiApiKey = (localStorage.getItem(STORAGE_KEYS.API_KEY) || '').trim();
+
+      if (geminiApiKey) {
+        statusLabel.innerHTML = `<i data-lucide="sparkles" class="w-4 h-4 animate-spin text-amber-600"></i><span>Analyzing with Gemini 2.5 Flash...</span>`;
+        if (window.lucide) lucide.createIcons();
+        progressBar.style.width = '50%';
+        progressPct.textContent = '50%';
+
+        try {
+          const aiData = await extractWithGeminiVision(geminiApiKey, currentImageBase64, currentImageMimeType);
+          if (aiData) {
+            progressBar.style.width = '100%';
+            progressPct.textContent = '100%';
+            setTimeout(() => progressBox.classList.add('hidden'), 350);
+
+            applyExtractedFields(aiData, JSON.stringify(aiData, null, 2), 'Gemini Vision AI');
+            return;
+          }
+        } catch (err) {
+          console.warn('Gemini API fallback to Built-in OCR:', err);
+        }
+      }
+
+      statusLabel.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin text-amber-600"></i><span>Enhancing image &amp; running Smart OCR...</span>`;
+      if (window.lucide) lucide.createIcons();
+
+      try {
+        const preprocessedDataUrl = await preprocessImageForOCR(currentImageDataUrl);
+
+        const workerResult = await Tesseract.recognize(preprocessedDataUrl, 'eng', {
+          logger: (m) => {
+            if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+              const pct = Math.min(98, Math.max(20, Math.round(20 + m.progress * 78)));
+              progressBar.style.width = `${pct}%`;
+              progressPct.textContent = `${pct}%`;
+            }
+          }
+        });
+
+        const rawText = workerResult?.data?.text || '';
+        const parsedData = parseIndianUpiAndServiceText(rawText);
+
+        progressBar.style.width = '100%';
+        progressPct.textContent = '100%';
+        setTimeout(() => progressBox.classList.add('hidden'), 300);
+
+        applyExtractedFields(parsedData, rawText, 'Built-in Smart OCR');
+      } catch (err) {
+        console.error('OCR Error:', err);
+        progressBox.classList.add('hidden');
+        showToast('OCR could not read image clearly. Please enter or edit fields manually.', 'error');
+      }
+    }
+
+    // Preprocess image: detect dark-mode luminance, invert, upscale 2x, boost contrast
+    function preprocessImageForOCR(dataUrl) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = img.width < 900 ? 2 : 1.5;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const data = imageData.data;
+
+          let lumSum = 0;
+          let sampleCount = 0;
+          for (let i = 0; i < data.length; i += 16) {
+            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            lumSum += lum;
+            sampleCount++;
+          }
+          const avgLum = sampleCount > 0 ? lumSum / sampleCount : 255;
+          const isDarkMode = avgLum < 128;
+
+          for (let i = 0; i < data.length; i += 4) {
+            let gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            if (isDarkMode) {
+              gray = 255 - gray;
+            }
+            gray = (gray - 128) * 1.45 + 128;
+            gray = Math.max(0, Math.min(255, gray));
+
+            data[i] = gray;
+            data[i + 1] = gray;
+            data[i + 2] = gray;
+          }
+
+          ctx.putImageData(imageData, 0, 0);
+          resolve(canvas.toDataURL('image/png'));
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+      });
+    }
+
+    // Enhanced Indian UPI (PhonePe, GPay, Paytm, BHIM) & Service Screenshot Parser
+    function parseIndianUpiAndServiceText(rawText) {
+      const cleanLines = rawText
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean);
+
+      const fullText = cleanLines.join('\n');
+
+      // 1. Extract Customer Name
+      // Priority A: "Banking Name : Ramapuram Veeranjaneyulu" (PhonePe / GPay)
+      let customerName = '';
+      const bankingMatch = fullText.match(/Banking\s*Name\s*[:\-]?\s*([A-Za-z][A-Za-z\s.]{2,48})/i);
+      if (bankingMatch && bankingMatch[1]) {
+        customerName = bankingMatch[1]
+          .split(/\r?\n/)[0]
+          .replace(/\b(verified|upi|bank|transfer|details)\b/gi, '')
+          .trim();
+      }
+
+      // Priority B: Explicit "Customer Name:" or "Name:"
+      if (!customerName) {
+        const explicitNameMatch = fullText.match(/(?:Customer\s*)?Name\s*[:\-]\s*([A-Za-z][A-Za-z\s.]{2,48})/i);
+        if (explicitNameMatch && explicitNameMatch[1]) {
+          customerName = explicitNameMatch[1].split(/\r?\n/)[0].trim();
+        }
+      }
+
+      // Priority C: Line right after "Received from" / "Paid by" / "Paid to"
+      if (!customerName) {
+        for (let i = 0; i < cleanLines.length - 1; i++) {
+          if (/^(received\s*from|paid\s*by|paid\s*to|from)$/i.test(cleanLines[i])) {
+            const candidate = cleanLines[i + 1]
+              .replace(/[₹$]\s*\d[\d,.]*/g, '')
+              .replace(/\b(?:Rs\.?|INR)\s*\d[\d,.]*/gi, '')
+              .replace(/\b\d+\b/g, '')
+              .replace(/[^A-Za-z\s.]/g, '')
+              .trim();
+            if (candidate.length >= 3) {
+              customerName = candidate;
+              break;
+            }
+          }
+        }
+      }
+
+      // 2. Extract Mobile Number (Prioritize +91 lines & IGNORE "Credited to XXXXXX8447" bank account numbers!)
+      let mobileNo = '';
+      const fullMobileMatch = fullText.match(/(?:\+91[\s\-]?)([6-9]\d{9})\b/) || fullText.match(/\b([6-9]\d{9})\b/);
+      if (fullMobileMatch) {
+        mobileNo = fullMobileMatch[1];
+      } else {
+        // Look specifically at lines containing "+91" or masked dots/asterisks, excluding "Credited to" / bank lines
+        for (const line of cleanLines) {
+          if (/credited\s*to|debited\s*from|a\/c|account/i.test(line)) {
+            continue;
+          }
+          const plus91Masked = line.match(/\+91\s*[•*xX.\-\s]{2,12}(\d{4})\b/);
+          if (plus91Masked) {
+            mobileNo = `XXXXX${plus91Masked[1]}`;
+            break;
+          }
+          const genericMasked = line.match(/^[•*xX.\-\s]{4,10}(\d{4})$/);
+          if (genericMasked) {
+            mobileNo = `XXXXX${genericMasked[1]}`;
+            break;
+          }
+        }
+      }
+
+      // 3. Extract UPI Transaction ID / 12-Digit UTR (prefer 12-digit UTR when both exist)
+      let upiTransactionId = '';
+      const utrMatch = fullText.match(/UTR\s*[:\-]?\s*(\d{12})\b/i);
+      if (utrMatch) {
+        upiTransactionId = utrMatch[1];
+      } else {
+        const twelveDigitMatch = fullText.match(/\b(\d{12})\b/);
+        if (twelveDigitMatch) {
+          upiTransactionId = twelveDigitMatch[1];
+        } else {
+          const phonePeTxnMatch = fullText.match(/\b(T\d{18,25})\b/);
+          if (phonePeTxnMatch) {
+            upiTransactionId = phonePeTxnMatch[1];
+          }
+        }
+      }
+
+      // 4. Extract Amount Paid (Handles ₹100, Rs. 100, INR 100, AND Tesseract misreading ₹100 as 2100 or F100 or standalone 100 next to Received from / Credited to)
+      let amountPaid = 0;
+      const amountCandidates = [];
+
+      // Pass A: Explicit currency symbols (₹, Rs, INR)
+      const explicitCurrencyRegex = /(?:₹|Rs\.?|INR)\s*([0-9,]+(?:\.[0-9]{1,2})?)/gi;
+      let m;
+      while ((m = explicitCurrencyRegex.exec(fullText)) !== null) {
+        const val = parseFloat(m[1].replace(/,/g, ''));
+        if (!isNaN(val) && val > 0 && val < 500000) {
+          amountCandidates.push(val);
+        }
+      }
+
+      // Pass B: Tesseract commonly misreads "₹100" as "2100" or "2 100" or "F100" or "100" on name/account lines
+      if (amountCandidates.length === 0) {
+        for (let i = 0; i < cleanLines.length; i++) {
+          const line = cleanLines[i];
+
+          // Skip lines that are timestamps, UTRs, PhonePe Txn IDs, or +91 phone lines
+          if (/UTR|Transaction\s*ID|T\d{12,}|\+91|PM\s+on|AM\s+on/i.test(line)) {
+            continue;
+          }
+
+          // Match misread ₹ prefix like "2100", "2150", "2500", "F100" at end of a name or account line
+          const misreadRupeeMatch = line.match(/(?:[A-Za-z]\s+|X{4,}\d{4}\s+)[2F₹]\s?([1-9]\d{1,4}(?:\.\d{1,2})?)$/);
+          if (misreadRupeeMatch) {
+            const val = parseFloat(misreadRupeeMatch[1]);
+            if (val > 0 && val <= 100000) {
+              amountCandidates.push(val);
+              continue;
+            }
+          }
+
+          // Match clean trailing number like "shanathakamurthy Gooty 100" or "XXXXXX8447 100"
+          const trailingNumMatch = line.match(/(?:[A-Za-z]{3,}|X{4,}\d{4})\s+([1-9]\d{1,4}(?:\.\d{1,2})?)$/);
+          if (trailingNumMatch) {
+            const val = parseFloat(trailingNumMatch[1]);
+            if (val > 0 && val <= 100000 && val !== 2025 && val !== 2026 && val !== 2027) {
+              amountCandidates.push(val);
+              continue;
+            }
+          }
+
+          // Match standalone amount line right after "Received from" / "Paid to" / "Credited to"
+          if (/^(?:[₹2F]\s*)?([1-9]\d{1,4}(?:\.\d{1,2})?)$/.test(line)) {
+            const standaloneVal = parseFloat(line.replace(/^[₹2F]\s*/, ''));
+            if (standaloneVal > 0 && standaloneVal <= 100000 && standaloneVal !== 2025 && standaloneVal !== 2026) {
+              amountCandidates.push(standaloneVal);
+            }
+          }
+        }
+      }
+
+      if (amountCandidates.length > 0) {
+        amountPaid = amountCandidates[0];
+      }
+
+      // 5. Extract Date (e.g. "14 Dec 2026" -> "14/12/2026", or "14/12/2026")
+      let receiptDate = '';
+      const monthsMap = {
+        jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+        jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12'
+      };
+      const textDateMatch = fullText.match(/\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(20\d{2})\b/i);
+      if (textDateMatch) {
+        const dd = textDateMatch[1].padStart(2, '0');
+        const mm = monthsMap[textDateMatch[2].slice(0, 3).toLowerCase()];
+        const yyyy = textDateMatch[3];
+        receiptDate = `${dd}/${mm}/${yyyy}`;
+      } else {
+        const slashDateMatch = fullText.match(/\b(\d{2})[\/\-](\d{2})[\/\-](20\d{2})\b/);
+        if (slashDateMatch) {
+          receiptDate = `${slashDateMatch[1]}/${slashDateMatch[2]}/${slashDateMatch[3]}`;
+        }
+      }
+
+      // 6. Payment Mode detection
+      const isUpi = /(upi|phonepe|gpay|google\s*pay|paytm|utr|credited\s*to|received\s*from|yes\s*bank|sbi|hdfc|icici|transaction\s*successful)/i.test(fullText);
+      const paymentMode = isUpi ? 'UPI' : 'Cash';
+
+      return {
+        customerName,
+        mobileNo,
+        amountPaid,
+        upiTransactionId,
+        date: receiptDate,
+        paymentMode,
+        services: amountPaid > 0
+          ? [{ description: 'Online Service / Digital Seva', qty: 1, rate: amountPaid }]
+          : []
+      };
+    }
+
+    // Optional Gemini 2.5 Flash REST extraction when API key is configured
+    async function extractWithGeminiVision(apiKey, base64Data, mimeType) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const prompt = `Extract billing details from this Indian customer screenshot (PhonePe, GPay, Paytm, or WhatsApp) for JANASEVA ONLINE.
+Return ONLY valid JSON with keys:
+- "customerName": string (prefer "Banking Name" if shown on PhonePe/GPay)
+- "mobileNo": string (10 digits or masked like "XXXXX5298", never bank account number)
+- "date": string ("DD/MM/YYYY" if visible, else "")
+- "paymentMode": "UPI" | "Cash" | "Card" | "Other"
+- "upiTransactionId": string (prefer 12-digit UTR if visible)
+- "amountPaid": number
+- "services": array of { "description": string, "qty": number, "rate": number }`;
+
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: prompt },
+              { inlineData: { mimeType, data: base64Data } }
+            ]
+          }],
+          generationConfig: {
+            responseMimeType: 'application/json'
+          }
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error(`Gemini API HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+      const textOut = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      return JSON.parse(textOut);
+    }
+
+    // Populate Form Fields & Auto-Calculate Bill Totals
+    function applyExtractedFields(parsed, rawText, engineName) {
+      let foundCount = 0;
+
+      if (parsed.customerName) {
+        document.getElementById('form-customer-name').value = parsed.customerName;
+        foundCount++;
+      }
+      if (parsed.mobileNo) {
+        document.getElementById('form-mobile').value = parsed.mobileNo;
+        foundCount++;
+      }
+      if (parsed.date) {
+        document.getElementById('form-date').value = parsed.date;
+        foundCount++;
+      }
+      if (parsed.paymentMode) {
+        document.getElementById('form-payment-mode').value = parsed.paymentMode;
+      }
+      if (parsed.upiTransactionId) {
+        document.getElementById('form-upi-id').value = parsed.upiTransactionId;
+        foundCount++;
+      }
+
+      const extractedAmount = Number(parsed.amountPaid) || 0;
+      if (extractedAmount > 0) {
+        document.getElementById('form-amount-paid').value = extractedAmount;
+        foundCount++;
+      }
+
+      if (Array.isArray(parsed.services) && parsed.services.length > 0 && (parsed.services[0].description || parsed.services[0].rate > 0)) {
+        serviceRows = parsed.services.map(s => ({
+          description: s.description || 'Online Service / Digital Seva',
+          qty: Number(s.qty) || 1,
+          rate: Number(s.rate) || extractedAmount
+        }));
+      } else if (extractedAmount > 0) {
+        serviceRows = [{
+          description: 'Online Service / Digital Seva',
+          qty: 1,
+          rate: extractedAmount
+        }];
+      }
+
+      renderServiceRowsEditor();
+      syncBillPreview();
+
+      const resultBox = document.getElementById('ocr-result-box');
+      const resultPill = document.getElementById('ocr-result-pill');
+      const resultSummary = document.getElementById('ocr-result-summary');
+      const rawDrawer = document.getElementById('raw-ocr-drawer');
+
+      resultBox.classList.remove('hidden');
+      rawDrawer.textContent = rawText.trim() || '(No text detected)';
+
+      if (foundCount > 0) {
+        resultPill.className = 'px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 bg-emerald-50 text-emerald-800 border border-emerald-200';
+        resultSummary.textContent = `✓ ${engineName}: Extracted ${foundCount} field(s).`;
+        showToast(`Extracted ${foundCount} details via ${engineName}!`, 'success');
+      } else {
+        resultPill.className = 'px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 bg-amber-50 text-amber-900 border border-amber-200';
+        resultSummary.textContent = `Scan complete — verify or enter details below.`;
+        showToast('Scan finished. Please verify or enter details below.', 'info');
+      }
+    }
+
+    // =========================================================================
+    // 5. ITEMIZED SERVICE ROWS & LIVE BILL PREVIEW SYNC
+    // =========================================================================
+    function renderServiceRowsEditor() {
+      const container = document.getElementById('service-items-editor');
+      container.innerHTML = '';
+
+      serviceRows.forEach((row, idx) => {
+        const rowEl = document.createElement('div');
+        rowEl.className = 'grid grid-cols-12 gap-1.5 items-center bg-slate-50 p-2 rounded-xl border border-slate-200';
+        rowEl.innerHTML = `
+          <div class="col-span-6">
+            <input
+              type="text"
+              placeholder="Service description"
+              value="${escapeHtml(row.description)}"
+              oninput="updateServiceRow(${idx}, 'description', this.value)"
+              class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+          </div>
+          <div class="col-span-2">
+            <input
+              type="number"
+              min="1"
+              value="${row.qty}"
+              oninput="updateServiceRow(${idx}, 'qty', this.value)"
+              title="Qty"
+              class="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-center bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+          </div>
+          <div class="col-span-3">
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value="${row.rate}"
+              oninput="updateServiceRow(${idx}, 'rate', this.value)"
+              title="Rate (₹)"
+              class="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-right bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+          </div>
+          <div class="col-span-1 flex justify-center">
+            <button
+              type="button"
+              onclick="removeServiceRow(${idx})"
+              title="Remove Row"
+              class="p-1 text-slate-400 hover:text-rose-600 transition"
+            >
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+        `;
+        container.appendChild(rowEl);
+      });
+
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+    }
+
+    function addServiceRow() {
+      serviceRows.push({ description: '', qty: 1, rate: 0 });
+      renderServiceRowsEditor();
+      syncBillPreview();
+    }
+
+    function removeServiceRow(index) {
+      if (serviceRows.length === 1) {
+        serviceRows[0] = { description: '', qty: 1, rate: 0 };
+      } else {
+        serviceRows.splice(index, 1);
+      }
+      renderServiceRowsEditor();
+      syncBillPreview();
+    }
+
+    function updateServiceRow(index, field, value) {
+      if (!serviceRows[index]) return;
+      if (field === 'description') {
+        serviceRows[index].description = value;
+      } else if (field === 'qty') {
+        serviceRows[index].qty = Math.max(1, parseFloat(value) || 1);
+      } else if (field === 'rate') {
+        serviceRows[index].rate = Math.max(0, parseFloat(value) || 0);
+      }
+      syncBillPreview();
+    }
+
+    function applyServicePreset(name, defaultRate) {
+      const genericNames = ['', 'Online Service Charges', 'Online Service / Digital Seva'];
+      if (serviceRows.length === 1 && genericNames.includes(serviceRows[0].description.trim())) {
+        const existingRate = serviceRows[0].rate > 0 ? serviceRows[0].rate : defaultRate;
+        serviceRows[0] = { description: name, qty: 1, rate: existingRate };
+      } else {
+        serviceRows.push({ description: name, qty: 1, rate: defaultRate });
+      }
+      renderServiceRowsEditor();
+
+      // If Amount Paid is still 0, match the new Grand Total automatically
+      const currentPaid = parseFloat(document.getElementById('form-amount-paid').value) || 0;
+      if (currentPaid === 0) {
+        const { grandTotal } = calculateBillFinancials();
+        document.getElementById('form-amount-paid').value = grandTotal;
+      }
+      syncBillPreview();
+    }
+
+    function calculateBillFinancials() {
+      const subtotal = serviceRows.reduce((sum, item) => {
+        return sum + (Number(item.qty) || 0) * (Number(item.rate) || 0);
+      }, 0);
+      const discount = Math.max(0, parseFloat(document.getElementById('form-discount').value) || 0);
+      const grandTotal = Math.max(0, subtotal - discount);
+      const amountPaid = Math.max(0, parseFloat(document.getElementById('form-amount-paid').value) || 0);
+      const balanceDue = Math.max(0, grandTotal - amountPaid);
+
+      return { subtotal, discount, grandTotal, amountPaid, balanceDue };
+    }
+
+    function fillFullPaidAmount() {
+      const { grandTotal } = calculateBillFinancials();
+      document.getElementById('form-amount-paid').value = grandTotal;
+      syncBillPreview();
+    }
+
+    function syncBillPreview() {
+      const billNo = document.getElementById('form-bill-no').value.trim() || getNextBillNo();
+      const dateStr = document.getElementById('form-date').value.trim() || getTodayDDMMYYYY();
+      const customerName = document.getElementById('form-customer-name').value.trim();
+      const mobile = document.getElementById('form-mobile').value.trim();
+      const paymentMode = document.getElementById('form-payment-mode').value;
+      const upiId = document.getElementById('form-upi-id').value.trim();
+
+      document.getElementById('preview-bill-no').textContent = billNo;
+      document.getElementById('preview-date').textContent = dateStr;
+      document.getElementById('preview-customer-name').textContent = customerName || '—';
+      document.getElementById('preview-mobile').textContent = mobile || '—';
+      document.getElementById('preview-upi-id').textContent = upiId || '—';
+
+      // Payment Mode Checkboxes
+      ['Cash', 'UPI', 'Card', 'Other'].forEach(mode => {
+        const box = document.getElementById(`chk-${mode.toLowerCase()}`);
+        if (box) {
+          if (paymentMode === mode) {
+            box.textContent = '✓';
+            box.classList.add('bg-brand-navy', 'text-white', 'border-brand-navy');
+            box.classList.remove('bg-white');
+          } else {
+            box.textContent = '';
+            box.classList.remove('bg-brand-navy', 'text-white', 'border-brand-navy');
+            box.classList.add('bg-white');
+          }
+        }
+      });
+
+      // Render minimum 5 rows in the printable Customer Bill table
+      const tbody = document.getElementById('preview-services-tbody');
+      tbody.innerHTML = '';
+      const minRows = Math.max(5, serviceRows.length);
+
+      for (let i = 0; i < minRows; i++) {
+        const item = serviceRows[i];
+        const hasData = item && (item.description.trim() !== '' || item.rate > 0);
+        const amount = hasData ? (item.qty * item.rate) : 0;
+
+        const tr = document.createElement('tr');
+        tr.className = i % 2 === 1 ? 'bg-slate-50/60' : 'bg-white';
+        tr.innerHTML = `
+          <td class="border border-slate-300 px-2.5 py-2 text-center font-semibold text-slate-600">${i + 1}</td>
+          <td class="border border-slate-300 px-3 py-2 font-medium text-slate-900">${hasData ? escapeHtml(item.description || 'Online Service / Digital Seva') : '&nbsp;'}</td>
+          <td class="border border-slate-300 px-2.5 py-2 text-center text-slate-800">${hasData ? item.qty : ''}</td>
+          <td class="border border-slate-300 px-2.5 py-2 text-right text-slate-800">${hasData ? item.rate.toFixed(2) : ''}</td>
+          <td class="border border-slate-300 px-3 py-2 text-right font-bold text-slate-950">${hasData ? amount.toFixed(2) : ''}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+
+      const { subtotal, discount, grandTotal, amountPaid, balanceDue } = calculateBillFinancials();
+      document.getElementById('preview-subtotal').textContent = formatINR(subtotal);
+      document.getElementById('preview-discount').textContent = formatINR(discount);
+      document.getElementById('preview-grand-total').textContent = formatINR(grandTotal);
+      document.getElementById('preview-amount-paid').textContent = formatINR(amountPaid);
+      document.getElementById('preview-balance-due').textContent = formatINR(balanceDue);
+    }
+
+    function resetBillForm() {
+      document.getElementById('form-bill-no').value = getNextBillNo();
+      document.getElementById('form-date').value = getTodayDDMMYYYY();
+      document.getElementById('form-customer-name').value = '';
+      document.getElementById('form-mobile').value = '';
+      document.getElementById('form-discount').value = 0;
+      document.getElementById('form-amount-paid').value = 0;
+      document.getElementById('form-payment-mode').value = 'UPI';
+      document.getElementById('form-upi-id').value = '';
+      document.getElementById('saved-confirmation-banner').classList.add('hidden');
+      serviceRows = [{ description: '', qty: 1, rate: 0 }];
+      renderServiceRowsEditor();
+      syncBillPreview();
+    }
+
+    // =========================================================================
+    // 6. MOBILE-READY PDF, PNG & NATIVE PRINT HANDLERS
+    // =========================================================================
+    async function downloadBillAsPDF() {
+      const billSheet = document.getElementById('customer-bill-sheet');
+      const billNo = (document.getElementById('form-bill-no').value.trim() || 'JSO-Bill').replace(/[^A-Za-z0-9_-]/g, '_');
+
+      if (typeof html2canvas === 'undefined' || !window.jspdf) {
+        showToast('PDF generator still loading—please try again in 2 seconds.', 'error');
+        return;
+      }
+
+      showToast('Generating crisp PDF bill...', 'info');
+
+      try {
+        const canvas = await html2canvas(billSheet, {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#FFFFFF'
+        });
+
+        const imgData = canvas.toDataURL('image/png');
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({
+          orientation: 'portrait',
+          unit: 'mm',
+          format: 'a4'
+        });
+
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        const margin = 10;
+        const usableWidth = pageWidth - margin * 2;
+        const imgHeight = (canvas.height * usableWidth) / canvas.width;
+        const finalHeight = Math.min(imgHeight, pageHeight - margin * 2);
+
+        pdf.addImage(imgData, 'PNG', margin, margin, usableWidth, finalHeight);
+
+        const pdfBlob = pdf.output('blob');
+        triggerBlobDownload(pdfBlob, `JANASEVA_Bill_${billNo}.pdf`);
+        showToast(`Downloaded JANASEVA_Bill_${billNo}.pdf`, 'success');
+      } catch (err) {
+        console.error('PDF generation failed:', err);
+        showToast('Could not generate PDF. Try "Save Image" or "Print".', 'error');
+      }
+    }
+
+    async function downloadBillAsPNG() {
+      const billSheet = document.getElementById('customer-bill-sheet');
+      const billNo = (document.getElementById('form-bill-no').value.trim() || 'JSO-Bill').replace(/[^A-Za-z0-9_-]/g, '_');
+
+      if (typeof html2canvas === 'undefined') {
+        showToast('Image exporter still loading—please try again in 2 seconds.', 'error');
+        return;
+      }
+
+      showToast('Saving high-resolution bill image...', 'info');
+
+      try {
+        const canvas = await html2canvas(billSheet, {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#FFFFFF'
+        });
+
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            showToast('Could not create image file.', 'error');
+            return;
+          }
+          triggerBlobDownload(blob, `JANASEVA_Bill_${billNo}.png`);
+          showToast(`Saved JANASEVA_Bill_${billNo}.png (Ready to share on WhatsApp!)`, 'success');
+        }, 'image/png');
+      } catch (err) {
+        console.error('PNG generation failed:', err);
+        showToast('Could not save PNG image.', 'error');
+      }
+    }
+
+    function triggerNativePrint() {
+      try {
+        window.print();
+        // Inside sandboxed iframes/WebViews, window.print() is silently ignored without throwing
+        if (window.self !== window.top) {
+          showToast('Tip: If preview frame blocks Print, tap "Download PDF" or "Save Image" to print/share!', 'info');
+        }
+      } catch (e) {
+        showToast('Print blocked in this view. Tap "Download PDF" or "Save Image" instead.', 'info');
+      }
+    }
+
+    function triggerBlobDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      setTimeout(() => {
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      }, 1500);
+    }
+
+    // =========================================================================
+    // 7. REGISTER MANAGEMENT & EXCEL (.XLSX) EXPORT
+    // =========================================================================
+    function confirmAndAddToRegister() {
+      // Auto-fill clean defaults if user left Customer Name or Service blank
+      const nameInput = document.getElementById('form-customer-name');
+      let customerName = nameInput.value.trim();
+      if (!customerName) {
+        customerName = 'Walk-in Customer';
+        nameInput.value = customerName;
+      }
+
+      const paidVal = Math.max(0, parseFloat(document.getElementById('form-amount-paid').value) || 0);
+
+      // Ensure at least one service row has a valid description & rate
+      if (serviceRows.length === 0) {
+        serviceRows = [{ description: 'General Digital Service', qty: 1, rate: paidVal }];
+      } else {
+        if (!serviceRows[0].description.trim()) {
+          serviceRows[0].description = 'General Digital Service';
+        }
+        if ((Number(serviceRows[0].rate) || 0) === 0 && paidVal > 0) {
+          serviceRows[0].rate = paidVal;
+        }
+      }
+
+      renderServiceRowsEditor();
+      syncBillPreview();
+
+      const validItems = serviceRows.filter(r => r.description.trim() !== '' || r.rate > 0);
+      const serviceSummary = validItems
+        .map(r => (r.qty > 1 ? `${r.description} (x${r.qty})` : r.description))
+        .join(', ');
+
+      const { grandTotal, amountPaid, balanceDue } = calculateBillFinancials();
+      const billNo = document.getElementById('form-bill-no').value.trim() || getNextBillNo();
+      const dateStr = document.getElementById('form-date').value.trim() || getTodayDDMMYYYY();
+      const mobileNo = document.getElementById('form-mobile').value.trim();
+      const paymentMode = document.getElementById('form-payment-mode').value;
+      const upiTransactionId = document.getElementById('form-upi-id').value.trim();
+      const staffInitial = document.getElementById('form-staff-initial').value.trim() || 'JSO';
+
+      const record = {
+        id: Date.now().toString(),
+        date: dateStr,
+        billNo,
+        customerName,
+        mobileNo,
+        serviceDetails: serviceSummary,
+        amount: grandTotal,
+        paid: amountPaid,
+        balance: balanceDue,
+        paymentMode,
+        upiTransactionId,
+        staffInitial,
+        items: JSON.parse(JSON.stringify(serviceRows))
+      };
+
+      const existingIdx = registerRecords.findIndex(r => r.billNo === billNo);
+      if (existingIdx !== -1) {
+        registerRecords[existingIdx] = record;
+        showToast(`Updated Bill ${billNo} in Customer Record Register!`, 'success');
+      } else {
+        registerRecords.push(record);
+        incrementBillSequence();
+        showToast(`Saved Bill ${billNo} (₹${grandTotal.toFixed(2)}) to Register!`, 'success');
+      }
+
+      persistRecords();
+      renderRegisterTable();
+
+      // Show inline confirmation banner with direct "View in Register" button
+      const banner = document.getElementById('saved-confirmation-banner');
+      document.getElementById('saved-banner-title').textContent = `✓ Saved ${billNo} — ${customerName} (₹${grandTotal.toFixed(2)})`;
+      document.getElementById('saved-banner-sub').textContent = `Next Bill No. ready below, or download PDF/PNG receipt now.`;
+      banner.classList.remove('hidden');
+
+      // Advance bill number for next customer while keeping current preview visible until user starts next bill
+      document.getElementById('form-bill-no').value = getNextBillNo();
+    }
+
+    function persistRecords() {
+      localStorage.setItem(STORAGE_KEYS.RECORDS, JSON.stringify(registerRecords));
+      updateRegisterCountBadge();
+    }
+
+    function saveRegisterMeta() {
+      const meta = {
+        month: document.getElementById('reg-month').value.trim(),
+        year: document.getElementById('reg-year').value.trim(),
+        branch: document.getElementById('reg-branch').value.trim(),
+        preparedBy: document.getElementById('reg-prepared-by').value.trim(),
+        checkedBy: document.getElementById('reg-checked-by').value.trim()
+      };
+      localStorage.setItem(STORAGE_KEYS.META, JSON.stringify(meta));
+      document.getElementById('bill-branch-subtitle').textContent = meta.branch || 'Digital Citizen Service Center';
+    }
+
+    function updateRegisterCountBadge() {
+      document.getElementById('register-count-badge').textContent = String(registerRecords.length);
+    }
+
+    function renderRegisterTable() {
+      const tbody = document.getElementById('register-table-body');
+      const query = (document.getElementById('reg-search-input')?.value || '').trim().toLowerCase();
+
+      const filtered = registerRecords.filter(rec => {
+        if (!query) return true;
+        return (
+          rec.customerName.toLowerCase().includes(query) ||
+          rec.mobileNo.toLowerCase().includes(query) ||
+          rec.billNo.toLowerCase().includes(query) ||
+          rec.serviceDetails.toLowerCase().includes(query)
+        );
+      });
+
+      let dailyTotal = 0;
+      let cashTotal = 0;
+      let upiTotal = 0;
+      let otherTotal = 0;
+      let pendingTotal = 0;
+
+      registerRecords.forEach(rec => {
+        dailyTotal += Number(rec.amount) || 0;
+        pendingTotal += Number(rec.balance) || 0;
+        const paid = Number(rec.paid) || 0;
+        if (rec.paymentMode === 'Cash') cashTotal += paid;
+        else if (rec.paymentMode === 'UPI') upiTotal += paid;
+        else otherTotal += paid;
+      });
+
+      document.getElementById('stat-daily-total').textContent = formatINR(dailyTotal);
+      document.getElementById('stat-cash-total').textContent = formatINR(cashTotal);
+      document.getElementById('stat-upi-total').textContent = formatINR(upiTotal);
+      document.getElementById('stat-other-total').textContent = formatINR(otherTotal);
+      document.getElementById('stat-pending-total').textContent = formatINR(pendingTotal);
+
+      tbody.innerHTML = '';
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="12" class="px-4 py-10 text-center text-slate-500 text-sm">
+              No customer records logged yet. Generate a bill in Tab 1 and click <strong>"Confirm &amp; Save to Register"</strong>.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      filtered.forEach((rec, index) => {
+        const modeColors = {
+          UPI: 'bg-blue-100 text-blue-800',
+          Cash: 'bg-emerald-100 text-emerald-800',
+          Card: 'bg-purple-100 text-purple-800',
+          Other: 'bg-slate-200 text-slate-800'
+        };
+        const badgeClass = modeColors[rec.paymentMode] || modeColors.Other;
+
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50 transition';
+        tr.innerHTML = `
+          <td class="px-3 py-2.5 text-center font-semibold text-slate-600">${index + 1}</td>
+          <td class="px-3 py-2.5 whitespace-nowrap text-slate-700">${escapeHtml(rec.date)}</td>
+          <td class="px-3 py-2.5 whitespace-nowrap font-bold text-brand-navy">${escapeHtml(rec.billNo)}</td>
+          <td class="px-3 py-2.5 font-semibold text-slate-900">${escapeHtml(rec.customerName)}</td>
+          <td class="px-3 py-2.5 whitespace-nowrap text-slate-700">${escapeHtml(rec.mobileNo || '—')}</td>
+          <td class="px-3 py-2.5 text-slate-700 max-w-xs truncate" title="${escapeHtml(rec.serviceDetails)}">${escapeHtml(rec.serviceDetails)}</td>
+          <td class="px-3 py-2.5 text-right font-bold text-slate-900">${Number(rec.amount).toFixed(2)}</td>
+          <td class="px-3 py-2.5 text-right font-bold text-emerald-700">${Number(rec.paid).toFixed(2)}</td>
+          <td class="px-3 py-2.5 text-right font-bold ${Number(rec.balance) > 0 ? 'text-rose-600' : 'text-slate-500'}">${Number(rec.balance).toFixed(2)}</td>
+          <td class="px-3 py-2.5 text-center">
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${badgeClass}">${escapeHtml(rec.paymentMode)}</span>
+          </td>
+          <td class="px-3 py-2.5 text-center font-medium text-slate-600">${escapeHtml(rec.staffInitial || '—')}</td>
+          <td class="px-3 py-2.5 text-center whitespace-nowrap">
+            <div class="inline-flex items-center gap-1">
+              <button type="button" onclick="loadRecordForReprint('${rec.id}')" title="Load & Download Bill" class="p-1.5 rounded-lg text-brand-navy hover:bg-amber-100 transition">
+                <i data-lucide="file-down" class="w-4 h-4"></i>
+              </button>
+              <button type="button" onclick="deleteRegisterRecord('${rec.id}')" title="Delete Entry" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+    }
+
+    function loadRecordForReprint(id) {
+      const rec = registerRecords.find(r => r.id === id);
+      if (!rec) return;
+
+      document.getElementById('form-bill-no').value = rec.billNo;
+      document.getElementById('form-date').value = rec.date;
+      document.getElementById('form-customer-name').value = rec.customerName;
+      document.getElementById('form-mobile').value = rec.mobileNo;
+      document.getElementById('form-payment-mode').value = rec.paymentMode;
+      document.getElementById('form-upi-id').value = rec.upiTransactionId || '';
+      document.getElementById('form-staff-initial').value = rec.staffInitial || 'JSO';
+      document.getElementById('form-discount').value = 0;
+      document.getElementById('form-amount-paid').value = rec.paid;
+
+      serviceRows = Array.isArray(rec.items) && rec.items.length > 0
+        ? JSON.parse(JSON.stringify(rec.items))
+        : [{ description: rec.serviceDetails, qty: 1, rate: rec.amount }];
+
+      renderServiceRowsEditor();
+      syncBillPreview();
+      switchTab('billing');
+      showToast(`Loaded Bill ${rec.billNo} — tap Download PDF or Save Image.`, 'info');
+    }
+
+    function deleteRegisterRecord(id) {
+      openConfirmModal(
+        'Delete Register Entry',
+        'Remove this customer record from the register? This action cannot be undone.',
+        () => {
+          registerRecords = registerRecords.filter(r => r.id !== id);
+          persistRecords();
+          renderRegisterTable();
+          showToast('Record removed from register.', 'info');
+        }
+      );
+    }
+
+    function confirmClearRegister() {
+      if (registerRecords.length === 0) {
+        showToast('Register is already empty.', 'info');
+        return;
+      }
+      openConfirmModal(
+        'Clear All Register Records',
+        'This will delete all logged rows from your browser. Download the Excel (.xlsx) backup first if needed.',
+        () => {
+          registerRecords = [];
+          localStorage.setItem(STORAGE_KEYS.BILL_SEQ, '1');
+          persistRecords();
+          renderRegisterTable();
+          document.getElementById('form-bill-no').value = getNextBillNo();
+          syncBillPreview();
+          showToast('Customer Record Register cleared.', 'info');
+        }
+      );
+    }
+
+    // Export formatted .xlsx workbook using ArrayBuffer + Blob download (reliable on Android Chrome & mobile)
+    function exportRegisterToExcel() {
+      if (registerRecords.length === 0) {
+        showToast('No records to export. Save at least one bill to the register first.', 'error');
+        return;
+      }
+
+      if (typeof XLSX === 'undefined') {
+        showToast('Excel library is still loading. Please try again in a second.', 'error');
+        return;
+      }
+
+      const month = document.getElementById('reg-month').value.trim() || 'Month';
+      const year = document.getElementById('reg-year').value.trim() || String(new Date().getFullYear());
+      const branch = document.getElementById('reg-branch').value.trim() || 'Main Service Center';
+      const preparedBy = document.getElementById('reg-prepared-by').value.trim() || '____________';
+      const checkedBy = document.getElementById('reg-checked-by').value.trim() || '____________';
+
+      let dailyTotal = 0;
+      let cashTotal = 0;
+      let upiTotal = 0;
+      let otherTotal = 0;
+      let pendingTotal = 0;
+
+      const rowsData = registerRecords.map((rec, idx) => {
+        const amt = Number(rec.amount) || 0;
+        const paid = Number(rec.paid) || 0;
+        const bal = Number(rec.balance) || 0;
+
+        dailyTotal += amt;
+        pendingTotal += bal;
+        if (rec.paymentMode === 'Cash') cashTotal += paid;
+        else if (rec.paymentMode === 'UPI') upiTotal += paid;
+        else otherTotal += paid;
+
+        return [
+          idx + 1,
+          rec.date,
+          rec.billNo,
+          rec.customerName,
+          rec.mobileNo || '',
+          rec.serviceDetails,
+          amt,
+          paid,
+          bal,
+          rec.paymentMode,
+          rec.upiTransactionId || '',
+          rec.staffInitial || ''
+        ];
+      });
+
+      const sheetMatrix = [
+        ['JANASEVA ONLINE — SERVE • SUPPORT • EMPOWER'],
+        ['CUSTOMER RECORD REGISTER'],
+        [`Month: ${month}`, `Year: ${year}`, '', `Branch / Location: ${branch}`],
+        [],
+        [
+          'S.No',
+          'Date',
+          'Bill No.',
+          'Customer Name',
+          'Mobile No.',
+          'Service Details',
+          'Amount (₹)',
+          'Paid (₹)',
+          'Balance (₹)',
+          'Payment Mode',
+          'UPI Transaction ID',
+          'Staff Initial'
+        ],
+        ...rowsData,
+        [],
+        ['', '', '', '', '', 'Daily Total (₹):', dailyTotal],
+        ['', '', '', '', '', 'Cash Collection (₹):', cashTotal],
+        ['', '', '', '', '', 'UPI Collection (₹):', upiTotal],
+        ['', '', '', '', '', 'Card / Other Collection (₹):', otherTotal],
+        ['', '', '', '', '', 'Pending Balance (₹):', pendingTotal],
+        [],
+        [`Prepared By: ${preparedBy}`, '', '', `Checked By: ${checkedBy}`],
+        ['Note: Record one row for every customer bill. Verify cash and UPI collections against the bill total at closing time.']
+      ];
+
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet(sheetMatrix);
+
+      ws['!cols'] = [
+        { wch: 6 },   // S.No
+        { wch: 13 },  // Date
+        { wch: 16 },  // Bill No.
+        { wch: 26 },  // Customer Name
+        { wch: 16 },  // Mobile No.
+        { wch: 34 },  // Service Details
+        { wch: 13 },  // Amount
+        { wch: 13 },  // Paid
+        { wch: 13 },  // Balance
+        { wch: 14 },  // Payment Mode
+        { wch: 24 },  // UPI Txn ID
+        { wch: 13 }   // Staff Initial
+      ];
+
+      XLSX.utils.book_append_sheet(wb, ws, 'Customer Register');
+
+      const safeMonth = month.replace(/[^A-Za-z0-9_-]/g, '_');
+      const safeYear = year.replace(/[^A-Za-z0-9_-]/g, '_');
+      const filename = `JANASEVA_ONLINE_Customer_Record_Register_${safeMonth}_${safeYear}.xlsx`;
+
+      const wbArray = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const excelBlob = new Blob([wbArray], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      });
+
+      triggerBlobDownload(excelBlob, filename);
+      showToast(`Exported ${filename}`, 'success');
+    }
+
+    // =========================================================================
+    // 8. UTILITY HELPERS
+    // =========================================================================
+    function getTodayDDMMYYYY() {
+      const now = new Date();
+      const dd = String(now.getDate()).padStart(2, '0');
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const yyyy = now.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    }
+
+    function getNextBillNo() {
+      const seq = parseInt(localStorage.getItem(STORAGE_KEYS.BILL_SEQ) || '1', 10);
+      const year = new Date().getFullYear();
+      return `JSO-${year}-${String(seq).padStart(3, '0')}`;
+    }
+
+    function incrementBillSequence() {
+      const seq = parseInt(localStorage.getItem(STORAGE_KEYS.BILL_SEQ) || '1', 10);
+      localStorage.setItem(STORAGE_KEYS.BILL_SEQ, String(seq + 1));
+    }
+
+    function formatINR(num) {
+      const n = Number(num) || 0;
+      return `₹ ${n.toFixed(2)}`;
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        success: 'bg-emerald-900 text-white border-emerald-700',
+        error: 'bg-rose-900 text-white border-rose-700',
+        info: 'bg-brand-navy text-white border-slate-700'
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-xl border text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 ${colors[type] || colors.info}`;
+      toast.innerHTML = `
+        <span>${escapeHtml(message)}</span>
+        <button type="button" onclick="this.parentElement.remove()" class="text-white/75 hover:text-white font-bold">✕</button>
+      `;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        if (toast.parentElement) {
+          toast.remove();
+        }
+      }, 4200);
+    }
+
+    function openConfirmModal(title, message, onConfirm) {
+      const modal = document.getElementById('confirm-modal');
+      document.getElementById('confirm-modal-title').textContent = title;
+      document.getElementById('confirm-modal-msg').textContent = message;
+
+      const okBtn = document.getElementById('confirm-ok-btn');
+      const cancelBtn = document.getElementById('confirm-cancel-btn');
+
+      const close = () => {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      };
+
+      cancelBtn.onclick = close;
+      okBtn.onclick = () => {
+        close();
+        onConfirm();
+      };
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+  </script>
+</body>
+</html>
